@@ -314,12 +314,16 @@ EOF
         printf '\nWORKDIR /workspaces\nCMD ["sleep", "infinity"]\n'
     } > "$output/Dockerfile"
 
+    # Zed 1.31 drops readonly from mounts, but passes runArgs through to Docker.
     cat <<'EOF' > "$output/devcontainer.json"
 {
   "name": "${localWorkspaceFolderBasename}",
   "build": { "dockerfile": "Dockerfile" },
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/${localWorkspaceFolderBasename},type=bind",
+  "runArgs": [
+    "--mount=type=bind,source=${localEnv:HOME}/.agents/skills,target=/root/.agents/skills,readonly"
+  ],
 EOF
     if [ "$docker_socket" = true ]; then
         cat <<'EOF' >> "$output/devcontainer.json"
