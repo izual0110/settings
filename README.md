@@ -14,6 +14,8 @@ bash /path/to/settings/generate-devcontainer.sh --os ubuntu --java-lts --clojure
 
 Creates `.devcontainer/Dockerfile` and `.devcontainer/devcontainer.json`. Then reopen the project in a Dev Containers-compatible editor.
 
+Create `~/.agents/skills` on the host before opening the container. The generated configuration bind-mounts it read-only at `/root/.agents/skills`.
+
 Use `--help` for all options or `--force` to replace existing generated files.
 
 Python 3 is installed by default from the distribution's repositories on Ubuntu, Fedora, and Alpine; no flag is required.

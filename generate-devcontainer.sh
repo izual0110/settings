@@ -320,6 +320,9 @@ EOF
   "build": { "dockerfile": "Dockerfile" },
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/${localWorkspaceFolderBasename},type=bind",
+  "runArgs": [
+    "--mount=type=bind,source=${localEnv:HOME}/.agents/skills,target=/root/.agents/skills,readonly"
+  ],
 EOF
     if [ "$docker_socket" = true ]; then
         cat <<'EOF' >> "$output/devcontainer.json"

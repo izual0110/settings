@@ -103,6 +103,9 @@ class GenerateDevcontainerTests(unittest.TestCase):
             "source=${localWorkspaceFolder},target=/workspaces/${localWorkspaceFolderBasename},type=bind",
         )
         self.assertEqual(config["shutdownAction"], "stopContainer")
+        self.assertEqual(config["runArgs"], [
+            "--mount=type=bind,source=${localEnv:HOME}/.agents/skills,target=/root/.agents/skills,readonly",
+        ])
         if docker_socket:
             self.assertEqual(config["mounts"], [
                 "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
