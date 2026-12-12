@@ -84,7 +84,7 @@ class GenerateDevcontainerTests(unittest.TestCase):
     def assert_success(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def read_output(self, output=".devcontainer", docker_socket=False):
+    def read_output(self, output=".devcontainer", docker_socket=False, claude=False):
         directory = self.root / output
         self.assertEqual(
             {entry.name for entry in directory.iterdir()},
@@ -106,10 +106,16 @@ class GenerateDevcontainerTests(unittest.TestCase):
         self.assertEqual(config["runArgs"], [
             "--mount=type=bind,source=${localEnv:HOME}/.agents/skills,target=/root/.agents/skills,readonly",
         ])
+        mounts = []
+        if claude:
+            mounts.append("source=claude-config,target=/root/.claude,type=volume")
+            self.assertEqual(config["containerEnv"], {"CLAUDE_CONFIG_DIR": "/root/.claude"})
+        else:
+            self.assertNotIn("containerEnv", config)
         if docker_socket:
-            self.assertEqual(config["mounts"], [
-                "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
-            ])
+            mounts.append("source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind")
+        if mounts:
+            self.assertEqual(config["mounts"], mounts)
         else:
             self.assertNotIn("mounts", config)
         self.assertIn("WORKDIR /workspaces\n", dockerfile)
@@ -344,7 +350,7 @@ class GenerateDevcontainerTests(unittest.TestCase):
                             self.assert_success(self.run_generator(
                                 "--os", os_name, "--version", version, "--output", output, *flags,
                             ))
-                            dockerfile, config = self.read_output(output)
+                            dockerfile, config = self.read_output(output, claude=True)
                             expected = self.assert_base(dockerfile, os_name, tag)
                             expected.update(JAVA_PACKAGES[os_name], PHP_PACKAGES[os_name],
                                             DOCKER_PACKAGES[os_name], BUILD_PACKAGES[os_name],
@@ -356,7 +362,6 @@ class GenerateDevcontainerTests(unittest.TestCase):
                             self.assertEqual(self.installed_packages(dockerfile), expected)
                             self.assert_java(dockerfile, "27" if java == "--java-latest" else "25", os_name)
                             self.assert_java_build_tools(dockerfile, True, True)
-                            self.assertNotIn("mounts", config)
                             self.assertIn("&& clojure -Sdescribe", dockerfile)
                             self.assertIn("&& claude --version", dockerfile)
                             self.assertIn("&& codex --version", dockerfile)
@@ -402,7 +407,7 @@ class GenerateDevcontainerTests(unittest.TestCase):
                                 "--os", os_name, "--version", version,
                                 "--output", output, *flags,
                             ))
-                            dockerfile, config = self.read_output(output)
+                            dockerfile, config = self.read_output(output, claude=claude)
                             expected = self.assert_base(dockerfile, os_name, tag)
                             if java:
                                 expected.update(JAVA_PACKAGES[os_name])
@@ -439,7 +444,7 @@ class GenerateDevcontainerTests(unittest.TestCase):
 
     def test_ai_flags_can_be_repeated_without_duplicate_installers(self):
         self.assert_success(self.run_generator("--claude", "--codex", "--claude", "--codex"))
-        dockerfile, _ = self.read_output()
+        dockerfile, _ = self.read_output(claude=True)
         self.assertEqual(dockerfile.count("https://claude.ai/install.sh"), 1)
         self.assertEqual(dockerfile.count("https://chatgpt.com/codex/install.sh"), 1)
 
@@ -608,6 +613,17 @@ class GenerateDevcontainerTests(unittest.TestCase):
                         self.assertIn("docker-compose-v2", self.installed_packages(dockerfile))
                     else:
                         self.assertTrue(DOCKER_PACKAGES[os_name] <= self.installed_packages(dockerfile))
+
+    def test_claude_volume_is_shared_and_compatible_with_docker_socket(self):
+        for os_name in RELEASES:
+            for docker_socket in (False, True):
+                with self.subTest(os=os_name, docker_socket=docker_socket):
+                    output = f"claude-volume-{os_name}-{docker_socket}"
+                    flags = ["--claude"] + (["--docker-socket"] if docker_socket else [])
+                    self.assert_success(self.run_generator(
+                        "--os", os_name, "--output", output, *flags,
+                    ))
+                    self.read_output(output, docker_socket=docker_socket, claude=True)
 
     def test_docker_socket_is_explicit_and_warns(self):
         for os_name in RELEASES:

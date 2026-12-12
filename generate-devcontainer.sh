@@ -20,7 +20,7 @@ Generate Dockerfile and devcontainer.json in --output (default: .devcontainer).
   --gradle                Install Gradle 9
   --php                   Install the distribution's PHP CLI and Phpactor
   --go                    Install the distribution's Go toolchain
-  --claude                Install Claude Code CLI
+  --claude                Install Claude Code CLI (shared config volume)
   --codex                 Install OpenAI Codex CLI
 
   --docker-socket         Mount host Docker socket (dangerous: host daemon access)
@@ -324,12 +324,30 @@ EOF
     "--mount=type=bind,source=${localEnv:HOME}/.agents/skills,target=/root/.agents/skills,readonly"
   ],
 EOF
-    if [ "$docker_socket" = true ]; then
+    if [ "$claude" = true ] || [ "$docker_socket" = true ]; then
+        {
+            printf '  "mounts": [\n'
+            if [ "$claude" = true ]; then
+                printf '    "source=claude-config,target=/root/.claude,type=volume"'
+                if [ "$docker_socket" = true ]; then
+                    printf ','
+                fi
+                printf '\n'
+            fi
+            if [ "$docker_socket" = true ]; then
+                printf '    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"\n'
+            fi
+            printf '  ],\n'
+        } >> "$output/devcontainer.json"
+    fi
+    if [ "$claude" = true ]; then
         cat <<'EOF' >> "$output/devcontainer.json"
-  "mounts": [
-    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
-  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/root/.claude"
+  },
 EOF
+    fi
+    if [ "$docker_socket" = true ]; then
         printf 'WARNING: --docker-socket is dangerous: container access to the host Docker daemon may grant root-level access.\n' >&2
     fi
     cat <<'EOF' >> "$output/devcontainer.json"
