@@ -61,9 +61,8 @@ check_targets() {
     done
 }
 
-# Keep shell settings local, including for bash -s.
-main() (
-    set -eu
+parse_args() {
+    local java_version
     os=fedora
     version=
     output=.devcontainer
@@ -128,7 +127,9 @@ main() (
     if { [ "$clojure" = true ] || [ "$maven" = true ] || [ "$gradle" = true ]; } && [ "$java" = none ]; then
         java=25
     fi
+}
 
+resolve_distribution() {
     case "$os" in
         ubuntu)
             [ -n "$version" ] || version=lts
@@ -138,17 +139,6 @@ main() (
                 *) fail "Invalid Ubuntu version: $version" ;;
             esac
             image=ubuntu
-            packages='bash ca-certificates curl git tar gzip findutils procps python3'
-            [ "$java" = none ] || packages="$packages fontconfig libstdc++6 tzdata zlib1g binutils"
-            [ "$php" = false ] || packages="$packages php-cli php-mbstring"
-            [ "$go" = false ] || packages="$packages golang-go"
-            [ "$mariadb" = false ] || packages="$packages mariadb-client"
-            [ "$claude" = false ] || packages="$packages libstdc++6"
-            { [ "$codex" = false ] && [ "$gradle" = false ]; } || packages="$packages mawk"
-            [ "$build_tools" = false ] || packages="$packages build-essential"
-            packages="$packages docker.io"
-            # Jammy repositories may not include the newer Compose package.
-            [ "$tag" = 22.04 ] || packages="$packages docker-compose-v2"
             ;;
         fedora)
             [ -n "$version" ] || version=current
@@ -158,15 +148,6 @@ main() (
                 *) fail "Invalid Fedora version: $version" ;;
             esac
             image=quay.io/fedora/fedora
-            packages='bash ca-certificates curl git tar gzip findutils procps-ng python3'
-            [ "$java" = none ] || packages="$packages fontconfig libstdc++ tzdata zlib binutils"
-            [ "$php" = false ] || packages="$packages php-cli php-mbstring php-process"
-            [ "$go" = false ] || packages="$packages golang"
-            [ "$mariadb" = false ] || packages="$packages mariadb"
-            [ "$claude" = false ] || packages="$packages libstdc++"
-            { [ "$codex" = false ] && [ "$gradle" = false ]; } || packages="$packages gawk"
-            [ "$build_tools" = false ] || packages="$packages gcc gcc-c++ make"
-            packages="$packages docker-cli docker-compose"
             ;;
         alpine)
             [ -n "$version" ] || version=current
@@ -176,23 +157,73 @@ main() (
                 *) fail "Invalid Alpine version: $version" ;;
             esac
             image=alpine
-            # GNU sleep supports infinity; Codex also needs GNU fold's -b option.
-            packages='bash ca-certificates curl git tar gzip findutils procps-ng coreutils python3'
-            [ "$java" = none ] || packages="$packages fontconfig ttf-dejavu libgcc libstdc++ tzdata zlib binutils"
-            [ "$php" = false ] || packages="$packages php-cli php-ctype php-iconv php-mbstring php-openssl php-phar php-posix php-tokenizer"
-            [ "$go" = false ] || packages="$packages go"
-            [ "$mariadb" = false ] || packages="$packages mariadb-client"
-            [ "$claude" = false ] || packages="$packages libgcc libstdc++"
-            { [ "$codex" = false ] && [ "$gradle" = false ]; } || packages="$packages gawk"
-            [ "$build_tools" = false ] || packages="$packages build-base"
-            packages="$packages docker-cli docker-cli-compose"
             ;;
         *) fail "Invalid OS: $os" ;;
     esac
+}
+
+resolve_packages() {
+    local process_tools runtime java_packages php_packages go_package mariadb_package
+    local awk_package build_packages docker_packages
+
+    case "$os" in
+        fedora)
+            process_tools=procps-ng
+            runtime=libstdc++
+            java_packages="fontconfig $runtime tzdata zlib binutils"
+            php_packages='php-cli php-mbstring php-process'
+            go_package=golang
+            mariadb_package=mariadb
+            awk_package=gawk
+            build_packages='gcc gcc-c++ make'
+            docker_packages='docker-cli docker-compose'
+            ;;
+        ubuntu)
+            process_tools=procps
+            runtime=libstdc++6
+            java_packages="fontconfig $runtime tzdata zlib1g binutils"
+            php_packages='php-cli php-mbstring'
+            go_package=golang-go
+            mariadb_package=mariadb-client
+            awk_package=mawk
+            build_packages=build-essential
+            docker_packages=docker.io
+            # Jammy may need the Compose fallback in render_base.
+            [ "$tag" = 22.04 ] || docker_packages="$docker_packages docker-compose-v2"
+            ;;
+        alpine)
+            # GNU sleep supports infinity; Codex also needs GNU fold's -b option.
+            process_tools='procps-ng coreutils'
+            runtime='libgcc libstdc++'
+            java_packages="fontconfig ttf-dejavu $runtime tzdata zlib binutils"
+            php_packages='php-cli php-ctype php-iconv php-mbstring php-openssl php-phar php-posix php-tokenizer'
+            go_package=go
+            mariadb_package=mariadb-client
+            awk_package=gawk
+            build_packages=build-base
+            docker_packages='docker-cli docker-cli-compose'
+            ;;
+    esac
+
+    packages="bash ca-certificates curl git tar gzip findutils $process_tools python3"
+    [ "$java" = none ] || packages="$packages $java_packages"
+    [ "$php" = false ] || packages="$packages $php_packages"
+    [ "$go" = false ] || packages="$packages $go_package"
+    [ "$mariadb" = false ] || packages="$packages $mariadb_package"
+    if [ "$claude" = true ] && [ "$java" = none ]; then
+        packages="$packages $runtime"
+    fi
+    if [ "$codex" = true ] || [ "$gradle" = true ]; then
+        packages="$packages $awk_package"
+    fi
+    [ "$build_tools" = false ] || packages="$packages $build_packages"
+    packages="$packages $docker_packages"
     [ "$jq" = false ] || packages="$packages jq"
     [ "$unzip" = false ] || packages="$packages unzip"
     [ "$clojure" = false ] || packages="$packages rlwrap"
+}
 
+prepare_output() {
     # Prefix relative paths so a leading dash is never interpreted as an option.
     case "$output" in
         /*) ;;
@@ -208,57 +239,62 @@ main() (
     fi
     check_targets
     mkdir -p -- "$output"
+}
 
-    {
-        printf 'FROM %s:%s\n\n' "$image" "$tag"
-        if [ "$os" = ubuntu ]; then
-            printf 'RUN apt-get update \\\n'
-            if [ "$tag" = 22.04 ]; then
-                printf '    && if apt-cache show docker-compose-v2 >/dev/null 2>&1; then \\\n'
-                printf '         compose_package=docker-compose-v2; \\\n'
-                printf '       else compose_package=docker-compose; fi \\\n'
-                printf '    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends %s "$compose_package" \\\n' "$packages"
-            else
-                printf '    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends %s \\\n' "$packages"
-            fi
-            printf '    && rm -rf /var/lib/apt/lists/*\n'
-        elif [ "$os" = fedora ]; then
-            printf 'RUN dnf install -y %s \\\n    && dnf clean all\n' "$packages"
+render_base() {
+    printf 'FROM %s:%s\n\n' "$image" "$tag"
+    if [ "$os" = ubuntu ]; then
+        printf 'RUN apt-get update \\\n'
+        if [ "$tag" = 22.04 ]; then
+            printf '    && if apt-cache show docker-compose-v2 >/dev/null 2>&1; then \\\n'
+            printf '         compose_package=docker-compose-v2; \\\n'
+            printf '       else compose_package=docker-compose; fi \\\n'
+            printf '    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends %s "$compose_package" \\\n' "$packages"
         else
-            printf 'RUN apk add --no-cache %s\n' "$packages"
+            printf '    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends %s \\\n' "$packages"
         fi
-        if [ "$java" != none ]; then
-            java_tag=$java-jdk
-            [ "$os" != alpine ] || java_tag=$java_tag-alpine
-            cat <<EOF
+        printf '    && rm -rf /var/lib/apt/lists/*\n'
+    elif [ "$os" = fedora ]; then
+        printf 'RUN dnf install -y %s \\\n    && dnf clean all\n' "$packages"
+    else
+        printf 'RUN apk add --no-cache %s\n' "$packages"
+    fi
+}
+
+render_java() {
+    local java_tag=$java-jdk
+    [ "$os" != alpine ] || java_tag=$java_tag-alpine
+    cat <<EOF
 
 COPY --from=eclipse-temurin:$java_tag /opt/java/openjdk /opt/java/openjdk
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="\${JAVA_HOME}/bin:\${PATH}"
 RUN java --version && javac --version
 EOF
-        fi
-        # Copy only the build tools, never the donor images' JDKs or entrypoints.
-        if [ "$maven" = true ]; then
-            cat <<'EOF'
+}
+
+render_maven() {
+    cat <<'EOF'
 
 COPY --from=maven:3-eclipse-temurin-25 /usr/share/maven /usr/share/maven
 ENV MAVEN_HOME=/usr/share/maven
 ENV PATH="${MAVEN_HOME}/bin:${PATH}"
 RUN mvn --version
 EOF
-        fi
-        if [ "$gradle" = true ]; then
-            cat <<'EOF'
+}
+
+render_gradle() {
+    cat <<'EOF'
 
 COPY --from=gradle:9-jdk25 /opt/gradle /opt/gradle
 ENV GRADLE_HOME=/opt/gradle
 ENV PATH="${GRADLE_HOME}/bin:${PATH}"
 RUN gradle --version
 EOF
-        fi
-        if [ "$clojure" = true ]; then
-            cat <<'EOF'
+}
+
+render_clojure() {
+    cat <<'EOF'
 
 ARG CLOJURE_VERSION=1.12.6.1673
 RUN curl -fsSL -o /tmp/linux-install.sh \
@@ -268,29 +304,25 @@ RUN curl -fsSL -o /tmp/linux-install.sh \
     && rm -f linux-install.sh \
     && clojure -Sdescribe
 EOF
-        fi
-        if [ "$php" = true ]; then
-            phpactor_version=2026.11.22.0
-            # Ubuntu 22.04 ships PHP 8.1. Newer Phpactor releases require PHP 8.2.
-            if [ "$os" = ubuntu ] && [ "$tag" = 22.04 ]; then
-                phpactor_version=2025.12.21.1
-            fi
-            printf '\nARG PHPACTOR_VERSION=%s\n' "$phpactor_version"
-            cat <<'EOF'
+}
+
+render_php() {
+    local phpactor_version=2026.11.22.0
+    # Ubuntu 22.04 ships PHP 8.1. Newer Phpactor releases require PHP 8.2.
+    if [ "$os" = ubuntu ] && [ "$tag" = 22.04 ]; then
+        phpactor_version=2025.12.21.1
+    fi
+    printf '\nARG PHPACTOR_VERSION=%s\n' "$phpactor_version"
+    cat <<'EOF'
 RUN curl -fsSL -o /usr/local/bin/phpactor \
       "https://github.com/phpactor/phpactor/releases/download/${PHPACTOR_VERSION}/phpactor.phar" \
     && chmod 0755 /usr/local/bin/phpactor \
     && phpactor --version
 EOF
-        fi
-        if [ "$claude" = true ] || [ "$codex" = true ]; then
-            cat <<'EOF'
+}
 
-ENV PATH="/root/.local/bin:${PATH}"
-EOF
-        fi
-        if [ "$claude" = true ]; then
-            cat <<'EOF'
+render_claude() {
+    cat <<'EOF'
 
 RUN curl -fsSL -o /tmp/claude-install.sh https://claude.ai/install.sh \
     && bash /tmp/claude-install.sh latest \
@@ -298,21 +330,40 @@ RUN curl -fsSL -o /tmp/claude-install.sh https://claude.ai/install.sh \
     && rm -f /tmp/claude-install.sh \
     && claude --version
 EOF
-        fi
-        if [ "$codex" = true ]; then
-            cat <<'EOF'
+}
+
+render_codex() {
+    cat <<'EOF'
 
 RUN curl -fsSL -o /tmp/codex-install.sh https://chatgpt.com/codex/install.sh \
     && CODEX_INSTALL_DIR=/usr/local/bin CODEX_HOME=/usr/local/lib/codex CODEX_NON_INTERACTIVE=true sh /tmp/codex-install.sh \
     && rm -f /tmp/codex-install.sh \
     && codex --version
 EOF
-        fi
-        printf "\nRUN git config --system --add safe.directory '/workspaces/*'\n"
-        printf '\nWORKDIR /workspaces\nCMD ["sleep", "infinity"]\n'
-    } > "$output/Dockerfile"
+}
 
-    cat <<'EOF' > "$output/devcontainer.json"
+render_dockerfile() {
+    render_base
+    if [ "$java" != none ]; then render_java; fi
+    # Copy only the build tools, never the donor images' JDKs or entrypoints.
+    if [ "$maven" = true ]; then render_maven; fi
+    if [ "$gradle" = true ]; then render_gradle; fi
+    if [ "$clojure" = true ]; then render_clojure; fi
+    if [ "$php" = true ]; then render_php; fi
+    if [ "$claude" = true ] || [ "$codex" = true ]; then
+        cat <<'EOF'
+
+ENV PATH="/root/.local/bin:${PATH}"
+EOF
+    fi
+    if [ "$claude" = true ]; then render_claude; fi
+    if [ "$codex" = true ]; then render_codex; fi
+    printf "\nRUN git config --system --add safe.directory '/workspaces/*'\n"
+    printf '\nWORKDIR /workspaces\nCMD ["sleep", "infinity"]\n'
+}
+
+render_devcontainer() {
+    cat <<'EOF'
 {
   "name": "${localWorkspaceFolderBasename}",
   "build": { "dockerfile": "Dockerfile" },
@@ -323,36 +374,46 @@ EOF
   ],
 EOF
     if [ "$claude" = true ] || [ "$docker_socket" = true ]; then
-        {
-            printf '  "mounts": [\n'
-            if [ "$claude" = true ]; then
-                printf '    "source=claude-config,target=/root/.claude,type=volume"'
-                if [ "$docker_socket" = true ]; then
-                    printf ','
-                fi
-                printf '\n'
-            fi
+        printf '  "mounts": [\n'
+        if [ "$claude" = true ]; then
+            printf '    "source=claude-config,target=/root/.claude,type=volume"'
             if [ "$docker_socket" = true ]; then
-                printf '    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"\n'
+                printf ','
             fi
-            printf '  ],\n'
-        } >> "$output/devcontainer.json"
+            printf '\n'
+        fi
+        if [ "$docker_socket" = true ]; then
+            printf '    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"\n'
+        fi
+        printf '  ],\n'
     fi
     if [ "$claude" = true ]; then
-        cat <<'EOF' >> "$output/devcontainer.json"
+        cat <<'EOF'
   "containerEnv": {
     "CLAUDE_CONFIG_DIR": "/root/.claude"
   },
 EOF
     fi
-    if [ "$docker_socket" = true ]; then
-        printf 'WARNING: --docker-socket is dangerous: container access to the host Docker daemon may grant root-level access.\n' >&2
-    fi
-    cat <<'EOF' >> "$output/devcontainer.json"
+    cat <<'EOF'
   "shutdownAction": "stopContainer"
 }
 EOF
+}
 
+# Keep shell settings local, including for bash -s.
+main() (
+    set -eu
+    parse_args "$@"
+    resolve_distribution
+    resolve_packages
+    prepare_output
+
+    render_dockerfile > "$output/Dockerfile"
+    render_devcontainer > "$output/devcontainer.json"
+
+    if [ "$docker_socket" = true ]; then
+        printf 'WARNING: --docker-socket is dangerous: container access to the host Docker daemon may grant root-level access.\n' >&2
+    fi
     printf 'Generated %s/Dockerfile and %s/devcontainer.json\n' "$output" "$output"
 )
 
