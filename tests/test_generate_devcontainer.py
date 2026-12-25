@@ -138,11 +138,11 @@ class GenerateDevcontainerTests(unittest.TestCase):
                 self.assertEqual(parsed.returncode, 0, parsed.stderr)
         return dockerfile, config
 
-    @staticmethod
-    def installed_packages(dockerfile):
+    def installed_packages(self, dockerfile):
         marker = "apk add --no-cache " if dockerfile.startswith("FROM alpine:") else "install -y "
         line = next(line for line in dockerfile.splitlines() if marker in line)
         words = shlex.split(line.split(marker, 1)[1].rstrip().rstrip("\\"))
+        self.assertEqual(len(words), len(set(words)), words)
         return set(words) - {"--no-install-recommends", "$compose_package"}
 
     def assert_base(self, dockerfile, os_name, tag):
