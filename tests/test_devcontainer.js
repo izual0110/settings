@@ -205,8 +205,8 @@ test("Docker socket forwarding is opt-in and resets", () => {
 for (const backend of ["stub", ...(process.env.DEVCONTAINER_JSDOM ? ["jsdom"] : [])]) {
   test(`${backend}: initial defaults and Alpine commands/images`, () => {
     const page = loadPage(backend);
-    assert.equal(page.byId("command").value, expectedCommand("--os ubuntu --version lts --java-lts"));
-    assert.equal(page.byId("image").textContent, "ubuntu:26.04");
+    assert.equal(page.byId("command").value, expectedCommand("--os fedora --version current --java-lts"));
+    assert.equal(page.byId("image").textContent, "quay.io/fedora/fedora:45");
     assertJavaControls(page, true);
     assert.equal(page.flag("maven").checked, false);
     assert.equal(page.flag("gradle").checked, false);
@@ -239,7 +239,7 @@ for (const backend of ["stub", ...(process.env.DEVCONTAINER_JSDOM ? ["jsdom"] : 
     page.check("mariadb", true);
     page.reset();
     assert.equal(page.flag("mariadb").checked, false);
-    assert.equal(page.byId("command").value, expectedCommand("--os ubuntu --version lts --java-lts"));
+    assert.equal(page.byId("command").value, expectedCommand("--os fedora --version current --java-lts"));
   });
 
   test(`${backend}: disabled Java tools retain checks but cannot leak flags`, () => {
@@ -274,19 +274,20 @@ for (const backend of ["stub", ...(process.env.DEVCONTAINER_JSDOM ? ["jsdom"] : 
     assertJavaControls(page, true);
     page.check("maven", true);
     page.check("gradle", true);
-    assert.equal(page.byId("command").value, expectedCommand("--os ubuntu --version lts --java-lts --maven --gradle --clojure"));
+    assert.equal(page.byId("command").value, expectedCommand("--os fedora --version current --java-lts --maven --gradle --clojure"));
     page.radio("java-version", "java-latest");
-    assert.equal(page.byId("command").value, expectedCommand("--os ubuntu --version lts --java-latest --maven --gradle --clojure"));
+    assert.equal(page.byId("command").value, expectedCommand("--os fedora --version current --java-latest --maven --gradle --clojure"));
     page.check("java", true);
     page.check("clojure", false);
     assertJavaControls(page, true);
     page.check("java", false);
     assertJavaControls(page, false);
-    assert.equal(page.byId("command").value, expectedCommand("--os ubuntu --version lts"));
+    assert.equal(page.byId("command").value, expectedCommand("--os fedora --version current"));
   });
 
   test(`${backend}: reset restores defaults, including retained tools and external force`, () => {
     const page = loadPage(backend);
+    page.byId("deprecated-os").open = true;
     page.radio("os", "alpine");
     page.radio("version", "latest");
     page.radio("java-version", "java-latest");
@@ -301,14 +302,15 @@ for (const backend of ["stub", ...(process.env.DEVCONTAINER_JSDOM ? ["jsdom"] : 
     page.byId("copy-status").textContent = "Old copy result";
 
     page.reset();
+    assert.equal(page.byId("deprecated-os").open, false);
     assert.equal(page.flag("java").checked, true);
     for (const name of ["maven", "gradle", "clojure", "php", "go", "force"]) {
       assert.equal(page.flag(name).checked, false, `${name} reset`);
     }
     assertJavaControls(page, true);
-    assert.equal(page.byId("command").value, expectedCommand("--os ubuntu --version lts --java-lts"));
-    assert.equal(page.byId("image").textContent, "ubuntu:26.04");
-    assert.equal(page.byId("summary").textContent, "Ubuntu · Java 25 LTS");
+    assert.equal(page.byId("command").value, expectedCommand("--os fedora --version current --java-lts"));
+    assert.equal(page.byId("image").textContent, "quay.io/fedora/fedora:45");
+    assert.equal(page.byId("summary").textContent, "Fedora · Java 25 LTS");
     assert.equal(page.byId("docker-warning").hidden, false);
     assert.equal(page.byId("copy-status").textContent, "");
   });

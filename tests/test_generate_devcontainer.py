@@ -21,7 +21,7 @@ RELEASES = {
         "24.04": "24.04",
         "26.04": "26.04",
     },
-    "fedora": {"current": "44", "latest": "latest", "44": "44"},
+    "fedora": {"current": "45", "latest": "latest", "45": "45", "44": "44"},
     "alpine": {"current": "3.24", "latest": "latest", "3.24": "3.24"},
 }
 PHP_PACKAGES = {
@@ -37,7 +37,7 @@ JAVA_PACKAGES = {
     "fedora": {"fontconfig", "libstdc++", "tzdata", "zlib", "binutils"},
     "alpine": {"fontconfig", "ttf-dejavu", "libgcc", "libstdc++", "tzdata", "zlib", "binutils"},
 }
-DEFAULT_TAGS = {"ubuntu": "26.04", "fedora": "44", "alpine": "3.24"}
+DEFAULT_TAGS = {"ubuntu": "26.04", "fedora": "45", "alpine": "3.24"}
 AWK_PACKAGES = {"ubuntu": "mawk", "fedora": "gawk", "alpine": "gawk"}
 DOCKER_PACKAGES = {
     "ubuntu": {"docker.io", "docker-compose-v2"},
@@ -179,18 +179,18 @@ class GenerateDevcontainerTests(unittest.TestCase):
     def test_defaults(self):
         self.assert_success(self.run_generator())
         dockerfile, config = self.read_output()
-        base = self.assert_base(dockerfile, "ubuntu", "26.04")
+        base = self.assert_base(dockerfile, "fedora", "45")
         self.assertEqual(self.installed_packages(dockerfile), base)
 
     def test_default_versions_are_conditional_and_argument_order_independent(self):
         cases = [
             (["--os", "ubuntu"], "ubuntu", "26.04"),
-            (["--os", "fedora"], "fedora", "44"),
+            (["--os", "fedora"], "fedora", "45"),
             (["--os", "alpine"], "alpine", "3.24"),
             (["--version", "current", "--os", "alpine"], "alpine", "3.24"),
             (["--version", "latest", "--os", "alpine"], "alpine", "latest"),
             (["--version", "3.24", "--os", "alpine"], "alpine", "3.24"),
-            (["--version", "current", "--os", "fedora"], "fedora", "44"),
+            (["--version", "current", "--os", "fedora"], "fedora", "45"),
             (["--version", "latest", "--os", "ubuntu"], "ubuntu", "latest"),
         ]
         for number, (args, os_name, tag) in enumerate(cases):
@@ -201,7 +201,7 @@ class GenerateDevcontainerTests(unittest.TestCase):
                 base = self.assert_base(dockerfile, os_name, tag)
                 self.assertEqual(self.installed_packages(dockerfile), base)
 
-    def assert_java(self, dockerfile, version, os_name="ubuntu"):
+    def assert_java(self, dockerfile, version, os_name="fedora"):
         suffix = "-alpine" if os_name == "alpine" else ""
         self.assertIn(
             f"COPY --from=eclipse-temurin:{version}-jdk{suffix} /opt/java/openjdk /opt/java/openjdk",
@@ -640,7 +640,7 @@ class GenerateDevcontainerTests(unittest.TestCase):
             ["--os", ""], ["--version", ""], ["--output", ""],
             ["--os", "--java"], ["--version", "--go"], ["--output", "--force"],
             ["--os", "debian"], ["--os", "Ubuntu"],
-            ["--version", "44"], ["--version", "20.04"],
+            ["--version", "lts"], ["--version", "20.04"],
             ["--version", "26.04; touch INJECTED"],
             ["--os", "fedora", "--version", "lts"],
             ["--os", "fedora", "--version", "26.04"],
@@ -689,9 +689,10 @@ class GenerateDevcontainerTests(unittest.TestCase):
                            "maven", "mvn", "gradle", "php", "go", "claude", "codex",
                            *EXTRAS, "force", "output"):
                 self.assertIn("--" + option, result.stdout)
-            self.assertIn("ubuntu|fedora|alpine", result.stdout)
-            self.assertIn("Alpine: current, latest, 3.24", result.stdout)
-            self.assertIn("Alpine current (3.24)", result.stdout)
+            self.assertIn("Distribution (default: fedora)", result.stdout)
+            self.assertIn("fedora|ubuntu|alpine", result.stdout)
+            self.assertIn("Fedora: current (45, default)", result.stdout)
+            self.assertIn("Ubuntu and Alpine are deprecated", result.stdout)
             self.assertEqual(list(self.root.iterdir()), [])
 
     def test_refusal_preserves_both_files_and_does_not_create_missing_peer(self):

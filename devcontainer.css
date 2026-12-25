@@ -41,6 +41,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 legend { padding: 0; font-size: 17px; font-weight: 650; display: flex; gap: 10px; align-items: center; }
 .step { font: 500 11px monospace; background: #edf2ec; color: var(--green); padding: 6px 7px; border-radius: 5px; }
 .section-note { font-size: 12px; line-height: 1.7; color: var(--muted); margin: 12px 0 18px; }
+#deprecated-os summary { margin: 12px 0; cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .os-grid, .tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .choice { border: 1px solid var(--border); background: #fff; border-radius: 9px; display: flex; align-items: center; gap: 12px; padding: 16px 12px; transition: border-color .15s, background .15s; }
 .choice:hover { border-color: #a3b9a9; }
