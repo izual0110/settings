@@ -5,6 +5,8 @@
 // to run the same assertions against its native DOM as well as the VM stubs.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
@@ -336,3 +338,23 @@ for (const backend of ["stub", ...(process.env.DEVCONTAINER_JSDOM ? ["jsdom"] : 
     }
   });
 }
+
+test("every image advertised by the builder matches the Bash generator", (t) => {
+  const distributions = vm.runInNewContext(source + "\nDISTRIBUTIONS", { document: stubDocument() });
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "devcontainer-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+  function baseImage(...args) {
+    execFileSync("bash", [path.join(root, "generate-devcontainer.sh"), "--force", ...args], { cwd });
+    return fs.readFileSync(path.join(cwd, ".devcontainer", "Dockerfile"), "utf8").split("\n")[0];
+  }
+
+  assert.equal(baseImage(), "FROM " + loadPage("stub").byId("image").textContent);
+  for (const [name, distro] of Object.entries(distributions)) {
+    for (const { value, tag } of distro.versions) {
+      const expected = "FROM " + distro.image + ":" + tag;
+      assert.equal(baseImage("--os", name, "--version", value), expected);
+      if (value === distro.defaultVersion) assert.equal(baseImage("--os", name), expected);
+    }
+  }
+});
