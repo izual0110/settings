@@ -20,7 +20,7 @@ const DISTRIBUTIONS = {
     image: "quay.io/fedora/fedora",
     defaultVersion: "current",
     versions: [
-      { value: "current", label: "Latest release", note: "44", tag: "44" },
+      { value: "current", label: "Latest release", note: "45", tag: "45" },
       { value: "latest", label: "latest", note: "floating tag", tag: "latest" },
     ],
   },
@@ -126,6 +126,7 @@ form.addEventListener("change", (event) => {
 document.getElementById("force").addEventListener("change", updateCommand);
 document.getElementById("reset").addEventListener("click", () => {
   form.reset();
+  document.getElementById("deprecated-os").open = false;
   renderVersions();
   updateCommand();
 });
