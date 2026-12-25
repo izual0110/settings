@@ -6,13 +6,11 @@ Usage: generate-devcontainer.sh [OPTIONS]
 
 Generate Dockerfile and devcontainer.json in --output (default: .devcontainer).
 
-  --os ubuntu|fedora|alpine
-                          Distribution (default: ubuntu)
-  --version VERSION       Ubuntu: lts, current, latest, 22.04, 24.04, 26.04
-                          Fedora: current, latest, 44
-                          Alpine: current, latest, 3.24
-                          Default: Ubuntu lts (26.04), Fedora current (44),
-                          Alpine current (3.24)
+  --os fedora|ubuntu|alpine
+                          Distribution (default: fedora). Ubuntu and Alpine are deprecated.
+  --version VERSION       Fedora: current (45, default), latest, 45, 44
+                          Ubuntu: lts (26.04, default), current, latest, 22.04, 24.04, 26.04
+                          Alpine: current (3.24, default), latest, 3.24
   --java-lts              Install Temurin JDK 25 (LTS; alias: --java)
   --java-latest           Install Temurin JDK 27
   --clojure               Install Clojure CLI
@@ -66,7 +64,7 @@ check_targets() {
 # Keep shell settings local, including for bash -s.
 main() (
     set -eu
-    os=ubuntu
+    os=fedora
     version=
     output=.devcontainer
     force=false
@@ -155,7 +153,7 @@ main() (
         fedora)
             [ -n "$version" ] || version=current
             case "$version" in
-                current) tag=44 ;;
+                current|45) tag=45 ;;
                 latest|44) tag=$version ;;
                 *) fail "Invalid Fedora version: $version" ;;
             esac
